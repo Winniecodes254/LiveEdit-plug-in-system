@@ -7,6 +7,7 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_AI_PROVIDER?: string;
   readonly VITE_GEMMA_MODEL?: string;
   readonly VITE_OLLAMA_URL?: string;
+  readonly VITE_OLLAMA_MODEL?: string;
   readonly VITE_GEMINI_API_KEY?: string;
 }
 

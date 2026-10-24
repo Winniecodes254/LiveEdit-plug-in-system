@@ -12,7 +12,7 @@ type OllamaChatResponse = {
 
 const OLLAMA_URL = (import.meta.env.VITE_OLLAMA_URL?.trim() || 'http://localhost:11434')
   .replace(/\/+$/, '');
-const MODEL_NAME = import.meta.env.VITE_GEMMA_MODEL?.trim() || '';
+const MODEL_NAME = import.meta.env.VITE_OLLAMA_MODEL?.trim() || '';
 
 function getModelNotFoundError(): Error {
   return new Error(
@@ -64,8 +64,8 @@ async function readError(response: Response): Promise<Error> {
 }
 
 export const gemmaProvider: AIProvider = {
-  id: 'gemma',
-  name: 'Gemma 4 (Ollama)',
+  id: 'gemma-ollama',
+  name: 'Gemma 4 (local, Ollama)',
   capabilities: {
     chat: true,
     streaming: true,
@@ -90,7 +90,7 @@ export const gemmaProvider: AIProvider = {
   },
   async chat(messages, opts) {
     if (!MODEL_NAME) {
-      throw new Error('Set VITE_GEMMA_MODEL to the Ollama model name you have pulled.');
+      throw new Error('Set VITE_OLLAMA_MODEL to the Ollama model name you have pulled.');
     }
 
     const response = await fetchOllama('/api/chat', {
@@ -118,7 +118,7 @@ export const gemmaProvider: AIProvider = {
   },
   async chatStream(messages, onToken, opts) {
     if (!MODEL_NAME) {
-      throw new Error('Set VITE_GEMMA_MODEL to the Ollama model name you have pulled.');
+      throw new Error('Set VITE_OLLAMA_MODEL to the Ollama model name you have pulled.');
     }
 
     const response = await fetchOllama('/api/chat', {
