@@ -16,7 +16,7 @@ const MODEL_NAME = import.meta.env.VITE_OLLAMA_MODEL?.trim() || '';
 
 function getModelNotFoundError(): Error {
   return new Error(
-    `The configured Ollama model "${MODEL_NAME}" is not available. Pull it with "ollama pull ${MODEL_NAME}" and confirm VITE_GEMMA_MODEL is set correctly.`
+    `The configured Ollama model "${MODEL_NAME}" is not available. Pull it with "ollama pull ${MODEL_NAME}" and confirm VITE_OLLAMA_MODEL is set correctly.`
   );
 }
 

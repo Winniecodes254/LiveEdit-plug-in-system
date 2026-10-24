@@ -1,6 +1,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { useLogto } from '@logto/react';
+import {
+  getActiveProviderId,
+  getProvider,
+  listProviders,
+  setActiveProviderId,
+} from './services/ai';
 import { AppMode, MediaAsset } from './types';
 import { useTheme } from './context/ThemeContext';
 import ChatInterface from './components/ChatInterface';
@@ -17,6 +23,8 @@ import ProjectsView from './components/ProjectsView';
 import WorkflowCanvas from './components/WorkflowCanvas';
 import { apiFetch, requireBackendUrl, setAuthTokenGetter } from './services/api';
 
+const aiProviders = listProviders();
+
 declare global {
   interface AIStudio {
     hasSelectedApiKey: () => Promise<boolean>;
@@ -29,6 +37,9 @@ declare global {
 
 const App: React.FC = () => {
   const [mode, setMode] = useState<AppMode>(AppMode.CHAT);
+  const [activeProviderId, setActiveProviderIdState] = useState(getActiveProviderId);
+  const [providerAvailability, setProviderAvailability] = useState<'checking' | 'available' | 'unavailable'>('checking');
+  const [availabilityError, setAvailabilityError] = useState('');
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [isSidebarOpen] = useState(true);
   const [showLanding, setShowLanding] = useState(true);
@@ -45,6 +56,26 @@ const App: React.FC = () => {
   const { subscription } = useSubscription(userEmail);
   const { theme, toggleTheme } = useTheme();
   const { isLoading, isAuthenticated, getIdToken, signOut } = useLogto();
+  const activeProvider = getProvider(activeProviderId);
+
+  useEffect(() => {
+    let cancelled = false;
+    setProviderAvailability('checking');
+    setAvailabilityError('');
+    getProvider(activeProviderId).isAvailable().then((available) => {
+      if (!cancelled) {
+        setProviderAvailability(available ? 'available' : 'unavailable');
+      }
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        setProviderAvailability('unavailable');
+        setAvailabilityError(error instanceof Error ? error.message : 'Availability check failed.');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProviderId]);
 
   useEffect(() => {
     setAuthTokenGetter(async () => (await getIdToken()) ?? null);
@@ -113,6 +144,16 @@ const App: React.FC = () => {
 
   const handleModeChange = (newMode: AppMode) => {
     setMode(newMode);
+  };
+
+  const handleProviderChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    const providerId = event.target.value;
+    const provider = getProvider(providerId);
+    setActiveProviderId(providerId);
+    setActiveProviderIdState(providerId);
+    if (!provider.capabilities.live && mode === AppMode.LIVE) {
+      setMode(AppMode.CHAT);
+    }
   };
 
   const handleLogout = async () => {
@@ -227,7 +268,7 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen editor-bg text-neutral-300 overflow-hidden">
-      <header className="h-12 border-b border-neutral-800 bg-[#111] flex items-center justify-between px-4 z-50 shrink-0">
+      <header className="min-h-12 h-auto border-b border-neutral-800 bg-[#111] flex items-center justify-between px-4 py-1 z-50 shrink-0">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
             <div className="w-5 h-5 rounded bg-[#00ff41] flex items-center justify-center">
@@ -246,7 +287,14 @@ const App: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => handleModeChange(item.id)}
-                className={`px-4 h-12 text-[11px] font-bold uppercase tracking-widest border-x border-transparent transition-all ${
+                disabled={item.id === AppMode.LIVE && !activeProvider.capabilities.live}
+                aria-label={item.id === AppMode.LIVE && !activeProvider.capabilities.live
+                  ? `${item.label}, unavailable with ${activeProvider.name}`
+                  : item.label}
+                title={item.id === AppMode.LIVE && !activeProvider.capabilities.live
+                  ? `Live AI is not supported by ${activeProvider.name}. Select Gemini to use Live AI.`
+                  : undefined}
+                className={`px-4 h-12 text-[11px] font-bold uppercase tracking-widest border-x border-transparent transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
                   mode === item.id
                     ? 'bg-[#1a1a1a] text-white border-neutral-800 border-b-2 border-b-[#00ff41]'
                     : 'text-neutral-500 hover:text-neutral-300 hover:bg-[#1a1a1a]'
@@ -260,6 +308,54 @@ const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor="ai-provider-select" className="sr-only">AI provider</label>
+            <select
+              id="ai-provider-select"
+              value={activeProviderId}
+              onChange={handleProviderChange}
+              className="h-8 max-w-56 bg-[#1a1a1a] border border-neutral-700 px-2 text-[10px] font-mono text-neutral-200 focus:outline-none focus:border-[#00ff41]"
+            >
+              {aiProviders.map((provider) => (
+                <option key={provider.id} value={provider.id}>{provider.name}</option>
+              ))}
+            </select>
+            <div
+              className="flex items-center gap-1.5 text-[9px] font-mono"
+              aria-live="polite"
+              title={availabilityError || (providerAvailability === 'unavailable'
+                ? activeProviderId === 'gemma'
+                  ? 'Set VITE_GEMINI_API_KEY and VITE_GEMMA_MODEL.'
+                  : activeProviderId === 'gemma-ollama'
+                    ? 'Start Ollama and pull the configured model.'
+                    : 'Set VITE_GEMINI_API_KEY.'
+                : undefined)}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${
+                providerAvailability === 'available'
+                  ? 'bg-[#00ff41]'
+                  : providerAvailability === 'checking'
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-red-500'
+              }`}></span>
+              <span className="text-neutral-400">
+                {providerAvailability === 'checking'
+                  ? 'Checking'
+                  : providerAvailability === 'available'
+                    ? 'Available'
+                    : 'Unavailable'}
+              </span>
+            </div>
+            {providerAvailability === 'unavailable' && (
+              <span className="max-w-44 truncate text-[9px] font-mono text-amber-400">
+                {availabilityError || (activeProviderId === 'gemma'
+                  ? 'Set API key and model ID'
+                  : activeProviderId === 'gemma-ollama'
+                    ? 'Start Ollama and pull the model'
+                    : 'Set Gemini API key')}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2 px-2 py-0.5 rounded bg-neutral-900 text-[10px] border border-neutral-800 font-mono">
             <span className="text-[8px] text-neutral-500">USER:</span>
             <span className="text-[10px] text-neutral-300 max-w-[120px] truncate">{userEmail}</span>
