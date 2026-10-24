@@ -1,6 +1,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { getAiClient, chatWithBackend, analyzeVideoWithBackend, editVideoWithBackend } from '../services/gemini';
+import { chatWithBackend, analyzeVideoWithBackend, editVideoWithBackend } from '../services/gemini';
+import { getActiveProviderId, getProvider } from '../services/ai';
+import type { AIMessage } from '../services/ai';
 import { ChatMessage, MediaAsset } from '../types';
 import CreativePulse from './CreativePulse';
 import { apiFetch, requireBackendUrl } from '../services/api';
@@ -270,20 +272,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onAddAsset }) => {
     setIsLoading(true);
 
     try {
-      // Use backend if available, otherwise fall back to direct Gemini API
       let responseText = '';
-      
-      try {
-        responseText = await chatWithBackend(input);
-      } catch (backendError) {
-        console.warn('Backend unavailable, using direct API:', backendError);
-        // Fallback to direct API call
-        const ai = getAiClient();
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: input,
-        });
-        responseText = response.text || 'ERR_NO_DATA: Model failed to respond.';
+      const providerId = getActiveProviderId();
+      const provider = getProvider(providerId);
+      if (!provider.capabilities.chat) {
+        throw new Error(`${provider.name} does not support chat.`);
+      }
+      const chatMessages: AIMessage[] = [...messages, userMsg].map((message) => ({
+        role: message.role === 'model' ? 'assistant' : 'user',
+        content: message.text,
+      }));
+
+      if (providerId === 'gemini') {
+        try {
+          responseText = await chatWithBackend(input);
+        } catch (backendError) {
+          console.warn('Backend unavailable, using direct API:', backendError);
+          responseText = await provider.chat(chatMessages);
+        }
+      } else {
+        responseText = await provider.chat(chatMessages);
       }
 
       const modelMsg: ChatMessage = {
@@ -294,7 +302,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onAddAsset }) => {
       setMessages(prev => [...prev, modelMsg]);
     } catch (error) {
       console.error(error);
-      setMessages(prev => [...prev, { id: 'err', role: 'model', text: 'SYSTEM_FATAL: Pipeline breakdown.' }]);
+      const providerError = getActiveProviderId() === 'gemini'
+        ? 'SYSTEM_FATAL: Pipeline breakdown.'
+        : error instanceof Error ? error.message : 'Pipeline breakdown.';
+      setMessages(prev => [...prev, { id: 'err', role: 'model', text: providerError }]);
     } finally {
       setIsLoading(false);
     }
